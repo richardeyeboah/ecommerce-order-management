@@ -14,6 +14,7 @@ import {
   isGuestCheckoutUserId,
 } from '@/lib/orders/guest-checkout'
 import { calculateLegacySalesTax } from '@/lib/tax/sales-tax'
+import { shouldShortCircuitPaidOrderFulfillment } from '@/lib/orders/fulfillment-idempotency'
 
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
@@ -35,8 +36,19 @@ export async function fulfillOrderFromPaymentIntent(
   if (existingOrderError) {
     throw new Error(existingOrderError.message)
   }
+  // Complete orders short-circuit so webhook retries skip snapshot reload (snapshot is
+  // deleted after success). Empty shell rows fall through so create_paid_order_atomic can repair.
   if (existingOrder?.id) {
-    return { orderId: existingOrder.id, created: false }
+    const { count, error: itemCountError } = await supabaseAdmin
+      .from('order_items')
+      .select('id', { count: 'exact', head: true })
+      .eq('order_id', existingOrder.id)
+    if (itemCountError) {
+      throw new Error(itemCountError.message)
+    }
+    if (shouldShortCircuitPaidOrderFulfillment(count)) {
+      return { orderId: existingOrder.id, created: false }
+    }
   }
 
   const pi = await stripe.paymentIntents.retrieve(paymentIntentId)

@@ -6,7 +6,7 @@
 
 E-Commerce & Order Management System is a full-stack checkout and order management application implemented for a grocery retailer in Columbus, Ohio. It combines customer shopping, Stripe checkout, and staff order management.
 
-**Start here:** [Engineering walkthrough](docs/PORTFOLIO.md) · [Application architecture](docs/PROJECT.md) · [Verification](docs/VERIFICATION.md) · [Staff guide](docs/ADMIN.md)
+**Start here:** [Portfolio walkthrough](docs/PORTFOLIO.md) · [Architecture](docs/architecture/SYSTEM_OVERVIEW.md) · [AI engineering judgment](docs/engineering/AI_ENGINEERING_JUDGMENT.md) · [Verification](docs/VERIFICATION.md) · [Staff guide](docs/ADMIN.md)
 
 - Storefront: [kintampoafricanmarket.com](https://kintampoafricanmarket.com)
 - Web stack: Next.js 16, React 19, TypeScript, Supabase/PostgreSQL, Stripe, Upstash Redis, Postmark

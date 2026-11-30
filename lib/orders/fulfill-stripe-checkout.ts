@@ -5,6 +5,7 @@ import type { AuthoritativeOrderItem } from '@/lib/order-pricing'
 import { getStripe } from '@/lib/stripe'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getStoreSalesTaxRate, isCategoryTaxable } from '@/lib/tax/sales-tax'
+import { shouldShortCircuitPaidOrderFulfillment } from '@/lib/orders/fulfillment-idempotency'
 
 function isProductObject(
   product: string | Stripe.Product | Stripe.DeletedProduct | null | undefined
@@ -30,7 +31,14 @@ export async function fulfillOrderFromStripeSession(
     .maybeSingle()
   if (existingSessionError) throw new Error(existingSessionError.message)
   if (existingSessionOrder?.id) {
-    return { orderId: existingSessionOrder.id, created: false }
+    const { count, error: itemCountError } = await supabaseAdmin
+      .from('order_items')
+      .select('id', { count: 'exact', head: true })
+      .eq('order_id', existingSessionOrder.id)
+    if (itemCountError) throw new Error(itemCountError.message)
+    if (shouldShortCircuitPaidOrderFulfillment(count)) {
+      return { orderId: existingSessionOrder.id, created: false }
+    }
   }
 
   const stripe = getStripe()
@@ -54,11 +62,18 @@ export async function fulfillOrderFromStripeSession(
     .maybeSingle()
   if (existingPaymentError) throw new Error(existingPaymentError.message)
   if (existingPaymentOrder?.id) {
-    await supabaseAdmin
-      .from('orders')
-      .update({ stripe_checkout_session_id: sessionId })
-      .eq('id', existingPaymentOrder.id)
-    return { orderId: existingPaymentOrder.id, created: false }
+    const { count, error: itemCountError } = await supabaseAdmin
+      .from('order_items')
+      .select('id', { count: 'exact', head: true })
+      .eq('order_id', existingPaymentOrder.id)
+    if (itemCountError) throw new Error(itemCountError.message)
+    if (shouldShortCircuitPaidOrderFulfillment(count)) {
+      await supabaseAdmin
+        .from('orders')
+        .update({ stripe_checkout_session_id: sessionId })
+        .eq('id', existingPaymentOrder.id)
+      return { orderId: existingPaymentOrder.id, created: false }
+    }
   }
 
   const lineItemsResponse = await stripe.checkout.sessions.listLineItems(sessionId, {
