@@ -1,102 +1,127 @@
 # E-Commerce & Order Management System
 
-**Next.js · React · TypeScript · PostgreSQL (Supabase) · Stripe · Playwright**
+Production commerce platform for a grocery retailer: storefront, checkout, payments, inventory, and staff fulfillment—web and native.
 
-[Live Site](https://kintampoafricanmarket.com) | [GitHub](https://github.com/richardeyeboah/ecommerce-order-management)
+[**Live store**](https://kintampoafricanmarket.com) · [Architecture](docs/architecture/SYSTEM_OVERVIEW.md) · [Engineering walkthrough](docs/PORTFOLIO.md) · [Verification](docs/VERIFICATION.md)
 
-E-Commerce & Order Management System is a full-stack checkout and order management application implemented for a grocery retailer in Columbus, Ohio. It combines customer shopping, Stripe checkout, and staff order management.
+```text
+Next.js 16 · React 19 · TypeScript · PostgreSQL (Supabase) · Stripe · SwiftUI · Playwright
+```
 
-**Start here:** [Portfolio walkthrough](docs/PORTFOLIO.md) · [Architecture](docs/architecture/SYSTEM_OVERVIEW.md) · [AI engineering judgment](docs/engineering/AI_ENGINEERING_JUDGMENT.md) · [Verification](docs/VERIFICATION.md) · [Staff guide](docs/ADMIN.md)
+---
 
-- Storefront: [kintampoafricanmarket.com](https://kintampoafricanmarket.com)
-- Web stack: Next.js 16, React 19, TypeScript, Supabase/PostgreSQL, Stripe, Upstash Redis, Postmark
-- Native clients: SwiftUI apps for iPhone, Mac, and Apple Watch in [`apple/`](apple/README.md)
+## Overview
 
-## What the application does
+Customers browse the catalog, check out as guests or signed-in users, and pay through Stripe. Staff manage products, orders, refunds, and shipping from a protected dashboard and a dedicated iOS manager app.
 
-### Customer experience
+| Surface | Role |
+|---------|------|
+| Web storefront | Catalog, cart, checkout, account, order tracking |
+| Staff dashboard (`/admin`) | Inventory, orders, refunds, labels, staff accounts |
+| **KintampoMarket** (Swift) | Native customer shopping + PaymentSheet |
+| **KintampoManager** (Swift) | Native staff order queue (separate app target) |
 
-- Browse and search a catalog of 150+ products
-- Create an account, save addresses, manage a wishlist, and review products
-- Check out as a guest or signed-in customer
-- Choose local pickup or nationwide shipping
-- Pay through Stripe and receive an email receipt
-- View order status and order history
+Server code owns prices, tax, and order creation. Clients never dictate what gets charged.
 
-### Store operations
+---
 
-- Manage products, categories, prices, images, and inventory
-- Review customers and orders from protected staff tools
-- Process refunds and update fulfillment status
-- Generate receipts, pickup labels, and shipping information
-- Keep an audit trail of order-status changes
+## Commerce guarantees
 
-## Reliability and payment controls
+- **Price authority** — totals are computed from database product rows before a PaymentIntent is created (`lib/checkout-totals.ts`, `lib/order-pricing.ts`).
+- **Frozen quotes** — checkout snapshots bind the cart, tax, and shipping used for payment.
+- **Webhook authenticity** — Stripe signatures are verified before fulfillment (`app/api/stripe/webhook`).
+- **Idempotent fulfillment** — unique PaymentIntent constraint + `create_paid_order_atomic`; complete orders short-circuit; empty shells can be repaired.
+- **Tax classes** — Ohio grocery-exempt vs taxable merchandise (`lib/tax/sales-tax.ts`).
+- **Partial refunds** — shortfall math capped at remaining refundable balance (`lib/orders/partial-refund.ts`).
 
-Prices and totals are calculated on the server before a Stripe PaymentIntent is created. Checkout snapshots preserve the exact priced lines and tax quote, and a unique Stripe PaymentIntent identifier prevents the same payment from being recorded twice. The commerce reliability migration creates the order, line items, inventory update, and initial status log in one database transaction; retries repair an older empty order safely.
+Diagrams and module boundaries: [`docs/architecture/`](docs/architecture/).
 
-Rate limits use Upstash Redis when configured. Sensitive staff and payment operations run on protected server routes, and secrets stay in local or hosting environment variables.
+---
+
+## Documentation
+
+| Doc | Purpose |
+|-----|---------|
+| [System overview](docs/architecture/SYSTEM_OVERVIEW.md) | Topology and trust boundaries |
+| [Web architecture](docs/architecture/WEB_ARCHITECTURE.md) | App Router, APIs, checkout sequence |
+| [iOS architecture](docs/architecture/IOS_ARCHITECTURE.md) | SwiftUI apps and API contracts |
+| [Data flow](docs/architecture/DATA_FLOW.md) | Pricing → pay → order → inventory |
+| [AI engineering judgment](docs/engineering/AI_ENGINEERING_JUDGMENT.md) | Verified AI-assisted decisions |
+| [Technical debt](docs/engineering/TECHNICAL_DEBT.md) | Prioritized risks |
+| [Testing strategy](docs/engineering/TESTING_STRATEGY.md) | What tests prove (and what they do not) |
+| [Repository audit](docs/engineering/REPOSITORY_AUDIT.md) | Evidence-based inventory of the codebase |
+| [Staff guide](docs/ADMIN.md) | Operating the dashboard |
+
+---
 
 ## Testing
 
-The checked-in Playwright suite declares **61 tests across 13 files**. This is a test inventory, not a claim that all integration tests passed against a deployed store. It includes:
+Playwright inventory: **68 tests / 14 files** (`npx playwright test --list`). That is a discovery count—not a claim that every browser test ran against production.
 
-- Server-side protection against price tampering
-- Guest and signed-in checkout
-- Tax and shipping rules
-- Stripe webhooks, refunds, and payment shortfalls
-- Receipts and pickup labels
-- Cart, navigation, homepage, and mobile behavior
-- Shipping-address verification
-- Staff and administrative API access
-
-List the tests without running browsers:
+High-signal logic suite (no web server required):
 
 ```bash
-npx playwright test --list
+PLAYWRIGHT_SKIP_WEBSERVER=1 npx playwright test \
+  tests/order-logic.spec.ts \
+  tests/partial-refund.spec.ts \
+  tests/sales-tax.spec.ts \
+  tests/receipt-pdf.spec.ts \
+  tests/pickup-ticket-pdf.spec.ts \
+  tests/fulfillment-idempotency.spec.ts \
+  --workers=1
 ```
 
-Run the full end-to-end suite:
+Native regression:
 
 ```bash
-npx playwright test
+bash apple/Tests/run.sh
 ```
+
+CI mirrors these gates in `.github/workflows/ci.yml` and `npm run ci`.
+
+---
 
 ## Local development
 
-Requirements: Node.js 22 LTS, npm, a dedicated development Supabase project, and Stripe test credentials. Keep development separate from live customers and payments.
+**Requirements:** Node.js 22 LTS, npm, a dedicated development Supabase project, Stripe **test** keys. Never point local tooling at live customer data.
 
 ```bash
 npm ci
-cp .env.example .env.local
+cp .env.example .env.local   # fill values; do not commit secrets
 npm run dev
 ```
-
-Open [http://localhost:3000](http://localhost:3000). Add the required values from `.env.example` to `.env.local`; never commit credentials.
-
-Useful checks:
 
 ```bash
 npm run typecheck
 npm run lint
 npm run build
-npx playwright test --list
 ```
 
-## Deployment
+Swift apps: see [`apple/README.md`](apple/README.md).
 
-The repository documents Vercel deployment from `main`; a source review does not confirm which commit is currently live. Supabase provides authentication and PostgreSQL storage, Stripe handles payment processing, and Postmark sends transactional email.
+---
 
 ## Repository layout
 
-- `app/` — storefront, account pages, staff tools, and server routes
-- `components/` — shared React UI
-- `lib/` — data access, checkout, email, rate limiting, and utilities
-- `supabase/` — schema setup, incremental SQL scripts, and policies
-- `tests/` — Playwright end-to-end coverage
-- `apple/` — SwiftUI clients and setup notes
-- `mobile/` — Capacitor mobile workspace
-- `docs/` — architecture, engineering walkthrough, verification, and staff operations
-- `scripts/` — development, catalog import, and maintenance tools
+```text
+app/           Storefront, admin UI, Route Handlers
+components/    Shared React UI
+lib/           Checkout, tax, orders, auth, shipping, email
+supabase/      SQL scripts + versioned migrations/
+apple/         SwiftUI customer + manager apps
+tests/         Playwright suite
+docs/          Architecture and engineering notes
+scripts/       CI mirror, ops, catalog tools
+```
 
-This repository contains application code. Product, customer, order, payment, and credential data must remain in the configured services and environment variables.
+---
+
+## Deployment
+
+Designed for **Vercel** (`main`) with Supabase (Auth + Postgres), Stripe (payments + webhooks), and Postmark/SMTP (transactional email). Confirm the live revision in the hosting dashboard; do not assume every `main` commit is production until deployed.
+
+---
+
+## License & data
+
+Application source only. Product, customer, order, and payment data remain in configured services and environment variables—never in this repository.
